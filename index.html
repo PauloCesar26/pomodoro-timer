@@ -4,6 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Flow — Pomodoro Timer</title>
+    <link rel="icon" href="assets/favicon.svg" type="image/svg+xml" />
     <script src="https://cdn.tailwindcss.com"></script>
     <script>
       tailwind.config = {
@@ -32,7 +33,7 @@
     <main class="w-full max-w-xl" aria-label="Pomodoro timer">
       <header class="mb-8 flex items-center justify-between px-1">
         <div class="flex items-center gap-3">
-          <span class="grid h-10 w-10 place-items-center rounded-2xl bg-sky-400 text-lg font-black text-slate-950">F</span>
+          <img src="assets/flow-logo.svg" alt="Flow" class="h-11 w-11 rounded-2xl" />
           <div><h1 class="font-display text-2xl font-bold tracking-tight">Flow</h1><p class="text-xs tracking-wide text-slate-400">YOUR FOCUS COMPANION</p></div>
         </div>
         <p class="rounded-full border border-slate-700/80 px-3 py-1.5 text-xs text-slate-400">25 / 5 rhythm</p>
@@ -41,7 +42,7 @@
       <section id="timerCard" class="timer-card rounded-[2rem] border border-slate-700/80 bg-slate-900/70 px-5 py-9 shadow-glow backdrop-blur sm:px-10" aria-live="polite">
         <div class="mb-7 flex items-center justify-between">
           <span id="phaseChip" class="phase-chip rounded-full bg-sky-400/15 px-3 py-1.5 text-xs font-bold tracking-[.16em] text-sky-300">FOCUS SESSION</span>
-          <span id="status" class="flex items-center gap-2 text-sm text-slate-400"><span id="statusDot" class="h-2 w-2 rounded-full bg-slate-500"></span>Ready</span>
+          <span class="flex items-center gap-2 text-sm text-slate-400"><span id="statusDot" class="h-2 w-2 rounded-full bg-slate-500"></span><span id="statusText">Ready</span></span>
         </div>
 
         <div class="relative mx-auto grid h-72 w-72 place-items-center sm:h-80 sm:w-80">
@@ -63,8 +64,7 @@
         </div>
       </section>
 
-      <section class="mt-5 grid grid-cols-2 gap-4">
-        <div class="rounded-2xl border border-slate-800 bg-slate-900/45 p-5"><p class="text-xs font-semibold tracking-[.14em] text-slate-500">COMPLETED</p><p class="mt-2 text-3xl font-bold"><span id="completedCount">0</span> <span class="text-sm font-normal text-slate-400">pomodoros</span></p></div>
+      <section class="mt-5">
         <div class="rounded-2xl border border-slate-800 bg-slate-900/45 p-5"><p class="text-xs font-semibold tracking-[.14em] text-slate-500">NEXT UP</p><p id="nextUp" class="mt-2 text-lg font-semibold">5 min break</p></div>
       </section>
       <p class="mt-6 text-center text-xs leading-relaxed text-slate-500">Focus for 25 minutes, then take a 5 minute break. The cycle continues until you stop it.</p>

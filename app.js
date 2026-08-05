@@ -1,128 +1,174 @@
-/* Flow Pomodoro timer — all timing uses an absolute end time so it stays accurate in background tabs. */
+/* Flow Pomodoro timer. The clock uses an end timestamp to remain correct in background tabs. */
 const FOCUS_SECONDS = 25 * 60;
 const BREAK_SECONDS = 5 * 60;
 const CIRCUMFERENCE = 2 * Math.PI * 132;
 
 const elements = {
-  timer: document.querySelector('#timer'), ring: document.querySelector('#progressRing'),
-  card: document.querySelector('#timerCard'), chip: document.querySelector('#phaseChip'),
-  description: document.querySelector('#phaseDescription'), status: document.querySelector('#status'),
-  dot: document.querySelector('#statusDot'), completed: document.querySelector('#completedCount'),
-  next: document.querySelector('#nextUp'), start: document.querySelector('#startButton'),
-  pause: document.querySelector('#pauseButton'), resume: document.querySelector('#resumeButton'), stop: document.querySelector('#stopButton'),
+  timer: document.querySelector('#timer'),
+  ring: document.querySelector('#progressRing'),
+  chip: document.querySelector('#phaseChip'),
+  description: document.querySelector('#phaseDescription'),
+  statusText: document.querySelector('#statusText'),
+  statusDot: document.querySelector('#statusDot'),
+  next: document.querySelector('#nextUp'),
+  start: document.querySelector('#startButton'),
+  pause: document.querySelector('#pauseButton'),
+  resume: document.querySelector('#resumeButton'),
+  stop: document.querySelector('#stopButton'),
 };
 
 let phase = 'focus';
-let secondsRemaining = FOCUS_SECONDS;
 let phaseDuration = FOCUS_SECONDS;
-let timerId = null;
-let endTime = null;
-let completedPomodoros = 0;
+let secondsRemaining = FOCUS_SECONDS;
+let endTime = 0;
+let tickId = null;
+let isRunning = false;
+let isPaused = false;
 let audioContext = null;
 
 elements.ring.style.strokeDasharray = CIRCUMFERENCE;
 
-function formatTime(seconds) {
-  const minutes = Math.floor(seconds / 60);
-  return `${String(minutes).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
+function formatTime(totalSeconds) {
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
 }
 
 function updateView() {
   const isFocus = phase === 'focus';
   const accent = isFocus ? '#38bdf8' : '#4ade80';
-  const accentSoft = isFocus ? 'rgba(56, 189, 248, .18)' : 'rgba(74, 222, 128, .18)';
-  const ratio = secondsRemaining / phaseDuration;
+  const softAccent = isFocus ? 'rgba(56, 189, 248, .18)' : 'rgba(74, 222, 128, .18)';
+  const progress = Math.max(0, Math.min(1, secondsRemaining / phaseDuration));
+
   document.documentElement.style.setProperty('--accent', accent);
-  document.documentElement.style.setProperty('--accent-soft', accentSoft);
-  elements.ring.style.strokeDashoffset = CIRCUMFERENCE * (1 - ratio);
+  document.documentElement.style.setProperty('--accent-soft', softAccent);
+  elements.ring.style.strokeDashoffset = CIRCUMFERENCE * (1 - progress);
   elements.timer.textContent = formatTime(secondsRemaining);
   elements.chip.textContent = isFocus ? 'FOCUS SESSION' : 'BREAK TIME';
   elements.chip.className = `phase-chip rounded-full px-3 py-1.5 text-xs font-bold tracking-[.16em] ${isFocus ? 'bg-sky-400/15 text-sky-300' : 'bg-emerald-400/15 text-emerald-300'}`;
   elements.description.textContent = isFocus ? 'Time to concentrate' : 'Step away and recharge';
   elements.next.textContent = isFocus ? '5 min break' : '25 min focus';
-  elements.completed.textContent = completedPomodoros;
   document.title = `${formatTime(secondsRemaining)} — ${isFocus ? 'Focus' : 'Break'} | Flow`;
 }
 
 function setStatus(label, color, pulsing = false) {
-  elements.status.lastChild.textContent = ` ${label}`;
-  elements.dot.className = `h-2 w-2 rounded-full ${color}${pulsing ? ' pulse' : ''}`;
+  elements.statusText.textContent = label;
+  elements.statusDot.className = `h-2 w-2 rounded-full ${color}${pulsing ? ' pulse' : ''}`;
 }
 
-// Notification tones are synthesized, so this project remains a single portable web app.
-function playNotification(isStartingFocus) {
-  audioContext ??= new (window.AudioContext || window.webkitAudioContext)();
-  if (audioContext.state === 'suspended') audioContext.resume();
-  const now = audioContext.currentTime;
-  const notes = isStartingFocus ? [660, 880, 1047] : [523, 392];
-  notes.forEach((frequency, index) => {
-    const oscillator = audioContext.createOscillator();
-    const gain = audioContext.createGain();
-    oscillator.type = 'sine'; oscillator.frequency.value = frequency;
-    gain.gain.setValueAtTime(0.0001, now + index * 0.16);
-    gain.gain.exponentialRampToValueAtTime(0.16, now + index * 0.16 + 0.02);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + index * 0.16 + 0.24);
-    oscillator.connect(gain).connect(audioContext);
-    oscillator.start(now + index * 0.16); oscillator.stop(now + index * 0.16 + 0.25);
-  });
+function syncControls() {
+  elements.start.disabled = isRunning || isPaused;
+  elements.pause.disabled = !isRunning;
+  elements.resume.disabled = !isPaused;
+  elements.stop.disabled = !isRunning && !isPaused;
 }
 
-function syncControls(state) {
-  const running = state === 'running'; const paused = state === 'paused';
-  elements.start.disabled = running || paused;
-  elements.pause.disabled = !running;
-  elements.resume.disabled = !paused;
-  elements.stop.disabled = !(running || paused);
+const ALERT_DURATION_SECONDS = 10;
+
+// The first click unlocks browser audio. Each transition has a distinct 10-second alert.
+async function unlockAudio() {
+  const AudioEngine = window.AudioContext || window.webkitAudioContext;
+  if (!AudioEngine) return false;
+  if (!audioContext) audioContext = new AudioEngine();
+  if (audioContext.state !== 'running') await audioContext.resume();
+  return true;
 }
 
-function tick() {
-  secondsRemaining = Math.max(0, Math.ceil((endTime - Date.now()) / 1000));
-  updateView();
-  if (secondsRemaining === 0) switchPhase();
+async function playNotification(startingFocus) {
+  try {
+    if (!(await unlockAudio())) return;
+    const now = audioContext.currentTime;
+    const notes = startingFocus ? [660, 880, 1047] : [523, 392];
+    const repeatEvery = 1.2;
+
+    for (let offset = 0; offset < ALERT_DURATION_SECONDS; offset += repeatEvery) {
+      notes.forEach((frequency, index) => {
+        const oscillator = audioContext.createOscillator();
+        const gain = audioContext.createGain();
+        const startsAt = now + offset + index * 0.18;
+        oscillator.type = 'sine';
+        oscillator.frequency.value = frequency;
+        gain.gain.setValueAtTime(0.0001, startsAt);
+        gain.gain.exponentialRampToValueAtTime(0.18, startsAt + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.0001, startsAt + 0.3);
+        oscillator.connect(gain).connect(audioContext.destination);
+        oscillator.start(startsAt);
+        oscillator.stop(startsAt + 0.32);
+      });
+    }
+  } catch (error) {
+    // The timer must continue even when a browser or device blocks sound.
+    console.warn('Notification sound unavailable.', error);
+  }
 }
 
-function startInterval() {
-  clearInterval(timerId);
-  timerId = setInterval(tick, 250);
+function stopTicker() {
+  if (tickId !== null) window.clearInterval(tickId);
+  tickId = null;
+}
+
+function beginTicker() {
+  stopTicker();
+  tickId = window.setInterval(tick, 250);
   tick();
 }
 
-function start() {
-  // AudioContext must be created in a click handler for browser sound permissions.
-  audioContext ??= new (window.AudioContext || window.webkitAudioContext)();
+function tick() {
+  if (!isRunning) return;
+  secondsRemaining = Math.max(0, Math.ceil((endTime - Date.now()) / 1000));
+  updateView();
+  if (secondsRemaining === 0) advancePhase();
+}
+
+function advancePhase() {
+  // Stop first: this prevents two near-simultaneous ticks from advancing twice.
+  stopTicker();
+  phase = phase === 'focus' ? 'break' : 'focus';
+  phaseDuration = phase === 'focus' ? FOCUS_SECONDS : BREAK_SECONDS;
+  secondsRemaining = phaseDuration;
+  endTime = Date.now() + phaseDuration * 1000;
+  updateView();
+  setStatus('Running', phase === 'focus' ? 'bg-sky-400' : 'bg-emerald-400', true);
+  playNotification(phase === 'focus');
+  beginTicker();
+}
+
+async function startOrResume() {
+  try { await unlockAudio(); } catch (error) { console.warn('Audio could not be unlocked.', error); }
+  isRunning = true;
+  isPaused = false;
   endTime = Date.now() + secondsRemaining * 1000;
   setStatus('Running', phase === 'focus' ? 'bg-sky-400' : 'bg-emerald-400', true);
-  syncControls('running'); startInterval();
+  syncControls();
+  beginTicker();
 }
 
 function pause() {
   secondsRemaining = Math.max(0, Math.ceil((endTime - Date.now()) / 1000));
-  clearInterval(timerId); timerId = null; endTime = null;
-  updateView(); setStatus('Paused', 'bg-amber-400'); syncControls('paused');
-}
-
-function resume() { start(); }
-
-function switchPhase() {
-  clearInterval(timerId);
-  if (phase === 'focus') completedPomodoros += 1;
-  phase = phase === 'focus' ? 'break' : 'focus';
-  phaseDuration = phase === 'focus' ? FOCUS_SECONDS : BREAK_SECONDS;
-  secondsRemaining = phaseDuration;
-  playNotification(phase === 'focus');
-  endTime = Date.now() + secondsRemaining * 1000;
-  setStatus('Running', phase === 'focus' ? 'bg-sky-400' : 'bg-emerald-400', true);
-  updateView(); startInterval();
+  isRunning = false;
+  isPaused = true;
+  stopTicker();
+  updateView();
+  setStatus('Paused', 'bg-amber-400');
+  syncControls();
 }
 
 function stop() {
-  clearInterval(timerId); timerId = null; endTime = null;
-  phase = 'focus'; secondsRemaining = FOCUS_SECONDS; phaseDuration = FOCUS_SECONDS;
-  updateView(); setStatus('Ready', 'bg-slate-500'); syncControls('ready');
+  isRunning = false;
+  isPaused = false;
+  stopTicker();
+  phase = 'focus';
+  phaseDuration = FOCUS_SECONDS;
+  secondsRemaining = FOCUS_SECONDS;
+  endTime = 0;
+  updateView();
+  setStatus('Ready', 'bg-slate-500');
+  syncControls();
 }
 
-elements.start.addEventListener('click', start);
+elements.start.addEventListener('click', startOrResume);
 elements.pause.addEventListener('click', pause);
-elements.resume.addEventListener('click', resume);
+elements.resume.addEventListener('click', startOrResume);
 elements.stop.addEventListener('click', stop);
-updateView(); syncControls('ready');
+updateView();
+syncControls();
