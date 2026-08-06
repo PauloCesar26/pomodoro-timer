@@ -78,22 +78,46 @@ async function playNotification(startingFocus) {
   try {
     if (!(await unlockAudio())) return;
     const now = audioContext.currentTime;
-    const notes = startingFocus ? [660, 880, 1047] : [523, 392];
-    const repeatEvery = 1.2;
+    
+    // The regular chime announces a new focus block.
+    if (startingFocus) {
+      const notes = [660, 880, 1047];
+      const repeatEvery = 1.2;
+      for (let offset = 0; offset < ALERT_DURATION_SECONDS; offset += repeatEvery) {
+        notes.forEach((frequency, index) => {
+          const oscillator = audioContext.createOscillator();
+          const gain = audioContext.createGain();
+          const startsAt = now + offset + index * 0.18;
+          oscillator.type = 'sine';
+          oscillator.frequency.value = frequency;
+          gain.gain.setValueAtTime(0.0001, startsAt);
+          gain.gain.exponentialRampToValueAtTime(0.18, startsAt + 0.02);
+          gain.gain.exponentialRampToValueAtTime(0.0001, startsAt + 0.3);
+          oscillator.connect(gain).connect(audioContext.destination);
+          oscillator.start(startsAt);
+          oscillator.stop(startsAt + 0.32);
+        });
+      }
+      return;
+    }
 
-    for (let offset = 0; offset < ALERT_DURATION_SECONDS; offset += repeatEvery) {
-      notes.forEach((frequency, index) => {
+    // Ending the 25-minute focus block uses a deliberately unusual, two-tone alarm.
+    // Its sweeping pitches stand out from ordinary music without changing the timer flow.
+    for (let offset = 0; offset < ALERT_DURATION_SECONDS; offset += 0.9) {
+      [0, 0.27].forEach((beatOffset, index) => {
         const oscillator = audioContext.createOscillator();
         const gain = audioContext.createGain();
-        const startsAt = now + offset + index * 0.18;
-        oscillator.type = 'sine';
-        oscillator.frequency.value = frequency;
+        const startsAt = now + offset + beatOffset;
+        const endsAt = startsAt + 0.22;
+        oscillator.type = index === 0 ? 'square' : 'sawtooth';
+        oscillator.frequency.setValueAtTime(index === 0 ? 1180 : 360, startsAt);
+        oscillator.frequency.exponentialRampToValueAtTime(index === 0 ? 430 : 970, endsAt);
         gain.gain.setValueAtTime(0.0001, startsAt);
-        gain.gain.exponentialRampToValueAtTime(0.18, startsAt + 0.02);
-        gain.gain.exponentialRampToValueAtTime(0.0001, startsAt + 0.3);
+        gain.gain.exponentialRampToValueAtTime(0.12, startsAt + 0.015);
+        gain.gain.exponentialRampToValueAtTime(0.0001, endsAt);
         oscillator.connect(gain).connect(audioContext.destination);
         oscillator.start(startsAt);
-        oscillator.stop(startsAt + 0.32);
+        oscillator.stop(endsAt + 0.01);
       });
     }
   } catch (error) {
