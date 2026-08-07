@@ -79,23 +79,23 @@ async function playNotification(startingFocus) {
     if (!(await unlockAudio())) return;
     const now = audioContext.currentTime;
     
-    // The regular chime announces a new focus block.
+    // Ending the break uses a three-tone alert that is distinct from the focus-ending siren.
     if (startingFocus) {
-      const notes = [660, 880, 1047];
-      const repeatEvery = 1.2;
+      const notes = [1047, 698, 1319];
+      const repeatEvery = 1;
       for (let offset = 0; offset < ALERT_DURATION_SECONDS; offset += repeatEvery) {
         notes.forEach((frequency, index) => {
           const oscillator = audioContext.createOscillator();
           const gain = audioContext.createGain();
-          const startsAt = now + offset + index * 0.18;
-          oscillator.type = 'sine';
+          const startsAt = now + offset + index * 0.22;
+          oscillator.type = index === 1 ? 'triangle' : 'square';
           oscillator.frequency.value = frequency;
           gain.gain.setValueAtTime(0.0001, startsAt);
-          gain.gain.exponentialRampToValueAtTime(0.18, startsAt + 0.02);
-          gain.gain.exponentialRampToValueAtTime(0.0001, startsAt + 0.3);
+          gain.gain.exponentialRampToValueAtTime(0.16, startsAt + 0.02);
+          gain.gain.exponentialRampToValueAtTime(0.0001, startsAt + 0.34);
           oscillator.connect(gain).connect(audioContext.destination);
           oscillator.start(startsAt);
-          oscillator.stop(startsAt + 0.32);
+          oscillator.stop(startsAt + 0.36);
         });
       }
       return;
