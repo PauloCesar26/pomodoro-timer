@@ -1,6 +1,6 @@
 /* Flow Pomodoro timer. The clock uses an end timestamp to remain correct in background tabs. */
-const FOCUS_SECONDS = 25 * 60;
-const BREAK_SECONDS = 5 * 60;
+const FOCUS_SECONDS = 50 * 60;
+const BREAK_SECONDS = 10 * 60;
 const CIRCUMFERENCE = 2 * Math.PI * 132;
 
 const elements = {
